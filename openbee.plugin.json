@@ -1,0 +1,88 @@
+{
+  "protocol_version": 1,
+  "id": "github",
+  "name": { "en": "GitHub", "zh": "GitHub" },
+  "description": {
+    "en": "GitHub issues and pull requests, polled with a personal access token",
+    "zh": "通过个人访问令牌轮询 GitHub issue 与 PR"
+  },
+  "command": ["node", "dist/index.js"],
+  "icon": "icon.svg",
+  "config": [
+    {
+      "key": "token",
+      "type": "secret",
+      "required": true,
+      "label": { "en": "Personal access token", "zh": "个人访问令牌" },
+      "help": {
+        "en": "Fine-grained token with Issues and Pull requests read and write on the watched repositories. Replies are posted as its account.",
+        "zh": "Fine-grained 令牌，对要观察的仓库授予 Issues 和 Pull requests 读写权限。回复以该账号发出。"
+      }
+    },
+    {
+      "key": "repos",
+      "type": "list",
+      "required": true,
+      "label": { "en": "Repositories (owner/repo)", "zh": "仓库（owner/repo）" },
+      "help": {
+        "en": "Only these repositories are watched",
+        "zh": "只观察这些仓库"
+      }
+    },
+    {
+      "key": "label_name",
+      "type": "string",
+      "default": "openbee",
+      "label": { "en": "Conversation label", "zh": "对话标签" },
+      "help": {
+        "en": "On open issues with this label, every comment from someone with write access goes to openbee, no mention needed. The label must be added by someone with write access.",
+        "zh": "带这个标签的未关闭 issue 里，有写权限的人发的每条评论都交给 openbee，不用 @。标签须由有写权限的人添加。"
+      }
+    },
+    {
+      "key": "allowed_users",
+      "type": "list",
+      "label": { "en": "Extra allowed users", "zh": "额外允许的用户" },
+      "help": {
+        "en": "GitHub usernames that may talk to openbee without write access to the repository",
+        "zh": "没有仓库写权限也可以找 openbee 的 GitHub 用户名"
+      }
+    },
+    {
+      "key": "observe_activity",
+      "type": "bool",
+      "default": false,
+      "label": { "en": "Observe repository activity", "zh": "旁听仓库动态" },
+      "help": {
+        "en": "Record new issues, pull requests and comments that don't address openbee so a watcher worker can digest them",
+        "zh": "记录没有找 openbee 的新 issue、PR 和评论，供 watcher 员工定期消化"
+      }
+    },
+    {
+      "key": "poll_interval",
+      "type": "string",
+      "default": "30s",
+      "label": { "en": "Poll interval", "zh": "轮询间隔" },
+      "help": {
+        "en": "A duration such as 30s or 1m",
+        "zh": "时长，例如 30s 或 1m"
+      }
+    },
+    {
+      "key": "max_media_size",
+      "type": "int",
+      "default": 52428800,
+      "label": { "en": "Max image size (bytes)", "zh": "图片大小上限（字节）" }
+    },
+    {
+      "key": "api_url",
+      "type": "string",
+      "default": "https://api.github.com",
+      "label": { "en": "API URL", "zh": "API 地址" },
+      "help": {
+        "en": "For GitHub Enterprise Server: https://<host>/api/v3",
+        "zh": "GitHub Enterprise Server 填 https://<host>/api/v3"
+      }
+    }
+  ]
+}
