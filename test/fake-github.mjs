@@ -74,7 +74,6 @@ export async function startFakeGitHub() {
     repos: new Set([REPO]),
     issues: [],
     comments: [],
-    permissions: { alice: "admin", bob: "write", mallory: "read", carol: "read" },
     reactions: [],
     posted: [],
     images: new Map(),
@@ -210,11 +209,6 @@ export async function startFakeGitHub() {
     if ((r = /^\/issues\/(\d+)\/reactions$/.exec(rest)) && req.method === "POST") {
       state.reactions.push({ repo, issue: Number(r[1]), content: JSON.parse(body).content });
       return json(req, res, 201, { id: nextId++ });
-    }
-
-    if ((r = /^\/collaborators\/([^/]+)\/permission$/.exec(rest)) && req.method === "GET") {
-      const login = decodeURIComponent(r[1]).toLowerCase();
-      return json(req, res, 200, { permission: state.permissions[login] ?? "read", user: user(login) });
     }
 
     json(req, res, 404, { message: "Not Found" });

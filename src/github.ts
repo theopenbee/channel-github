@@ -12,7 +12,6 @@ import {
   issueKey,
   issueNumber,
   loginOf,
-  mentions,
   normalizeRepo,
   observedComment,
   observedIssue,
@@ -21,7 +20,6 @@ import {
   safeExtension,
   sleep,
   splitBody,
-  stripMention,
   timeOf,
   type Resolved,
 } from "./helpers.js";
@@ -34,11 +32,9 @@ export const DEFAULT_POLL_INTERVAL_MS = 30_000;
 export const DEFAULT_MAX_MEDIA_SIZE = 50 * 1024 * 1024;
 export const REACTION = "eyes";
 export const GRACE_MS = 10 * 60_000;
-export const TRUST_TTL_MS = 10 * 60_000;
 export const MAX_IMAGES = 10;
 
 const MAX_RATE_LIMIT_WAIT_MS = 60 * 60_000;
-const TRUSTED_PERMISSIONS = new Set(["admin", "write"]);
 
 export interface GitHubConfig {
   token: string;
@@ -85,6 +81,8 @@ export function readConfig(raw: Record<string, unknown>): GitHubConfig {
     if (!repos.includes(key)) repos.push(key);
   }
   if (repos.length === 0) throw new ConfigError("repos is required; list the repositories to watch as owner/repo");
+  const allowedUsers = [...new Set(listValue(raw, "allowed_users").map((u) => u.replace(/^@/, "").toLowerCase()).filter(Boolean))];
+  if (allowedUsers.length === 0) throw new ConfigError("allowed_users is required; list the GitHub usernames whose labels and comments reach openbee");
   let pollIntervalMs = DEFAULT_POLL_INTERVAL_MS;
   const interval = stringValue(raw, "poll_interval");
   if (interval) {
@@ -97,7 +95,7 @@ export function readConfig(raw: Record<string, unknown>): GitHubConfig {
     token,
     repos,
     labelName: stringValue(raw, "label_name") || DEFAULT_LABEL,
-    allowedUsers: [...new Set(listValue(raw, "allowed_users").map((u) => u.replace(/^@/, "").toLowerCase()))],
+    allowedUsers,
     observeActivity: raw.observe_activity === true,
     pollIntervalMs,
     maxMediaSize: typeof maxMediaSize === "number" && Number.isInteger(maxMediaSize) && maxMediaSize > 0 ? maxMediaSize : DEFAULT_MAX_MEDIA_SIZE,
@@ -143,11 +141,9 @@ export function createGitHubChannel(options: GitHubOptions = {}): ChannelDefinit
       await state.load();
       for (const repo of [...state.repos.keys()]) if (!cfg.repos.includes(repo)) state.repos.delete(repo);
       const allowed = new Set(cfg.allowedUsers);
-      let viewer = "";
-
       try {
-        viewer = (await client.viewer()).login;
-        ctx.log.info("github connected", { login: viewer, repos: cfg.repos.join(","), label: cfg.labelName });
+        const viewer = (await client.viewer()).login;
+        ctx.log.info("github connected", { login: viewer, repos: cfg.repos.join(","), label: cfg.labelName, allowed_users: cfg.allowedUsers.join(",") });
       } catch (err) {
         if (err instanceof GitHubApiError && err.authFailed) throw new ConfigError(`GitHub rejected the token: ${err.message}`);
         ctx.log.warn("github login check failed; polling anyway", { error: errorText(err) });
@@ -165,8 +161,7 @@ export function createGitHubChannel(options: GitHubOptions = {}): ChannelDefinit
 
       const controller = new AbortController();
       const signal = controller.signal;
-      const trust = new Map<string, { trusted: boolean; at: number }>();
-      const labelers = new Map<string, boolean>();
+      const labelers = new Map<string, string | null>();
 
       const dispatch = (message: InboundMessage) => {
         if (!signal.aborted) ctx.dispatch(message);
@@ -178,38 +173,20 @@ export function createGitHubChannel(options: GitHubOptions = {}): ChannelDefinit
         });
       };
 
-      const trusted = async (repo: string, login: string): Promise<boolean> => {
-        const who = login.toLowerCase();
-        if (viewer && who === viewer.toLowerCase()) return true;
-        if (allowed.has(who)) return true;
-        const key = `${repo} ${who}`;
-        const hit = trust.get(key);
-        if (hit && Date.now() - hit.at < TRUST_TTL_MS) return hit.trusted;
-        let ok: boolean;
-        try {
-          ok = TRUSTED_PERMISSIONS.has(await client.permission(repo, login, signal));
-        } catch (err) {
-          if (isTransient(err)) throw err;
-          ctx.log.warn("permission check failed; treating the user as untrusted", { repo, login, error: errorText(err) });
-          return false;
-        }
-        trust.set(key, { trusted: ok, at: Date.now() });
-        if (!ok) ctx.log.debug("ignoring a request from a user without write access", { repo, login });
-        return ok;
-      };
+      const isAllowed = (login: string): boolean => allowed.has(login.toLowerCase());
 
-      const labeledByTrusted = async (repo: string, issue: Issue): Promise<boolean> => {
+      const labeler = async (repo: string, issue: Issue): Promise<string | undefined> => {
+        if (issue.state !== "open" || !hasLabel(issue, cfg.labelName)) return undefined;
         const key = `${issueKey(repo, issue.number)} ${issue.updated_at}`;
-        const hit = labelers.get(key);
-        if (hit !== undefined) return hit;
+        if (labelers.has(key)) return labelers.get(key) ?? undefined;
         const want = cfg.labelName.toLowerCase();
         const events = await client.issueEvents(repo, issue.number, signal);
         const last = events.filter((e) => e.event === "labeled" && e.label?.name.toLowerCase() === want).at(-1);
-        const ok = !!last?.actor && !isBotUser(last.actor) && (await trusted(repo, last.actor.login));
-        if (!ok) ctx.log.debug("ignoring a label added by someone without write access", { repo, number: issue.number, actor: loginOf(last?.actor) });
-        labelers.set(key, ok);
+        const who = last?.actor && !isBotUser(last.actor) && isAllowed(last.actor.login) ? last.actor.login : undefined;
+        if (!who) ctx.log.debug("ignoring a label added by an account outside allowed_users", { repo, number: issue.number, actor: loginOf(last?.actor) });
+        labelers.set(key, who ?? null);
         if (labelers.size > 1000) labelers.delete(labelers.keys().next().value!);
-        return ok;
+        return who;
       };
 
       const saveImage = async (url: string, name: string): Promise<Attachment | undefined> => {
@@ -227,7 +204,7 @@ export function createGitHubChannel(options: GitHubOptions = {}): ChannelDefinit
       };
 
       const resolve = async (markdown: string, html: () => Promise<string>): Promise<Resolved> => {
-        const text = stripMention(markdown.trim(), viewer);
+        const text = markdown.trim();
         if (!mayHaveUploads(text)) return { text, attachments: [] };
         let refs;
         try {
@@ -246,41 +223,31 @@ export function createGitHubChannel(options: GitHubOptions = {}): ChannelDefinit
         return { text, attachments };
       };
 
-      const introduce = async (repo: string, issue: Issue, trigger?: Comment): Promise<void> => {
+      const introduce = async (repo: string, issue: Issue, by: string): Promise<void> => {
         const all = await client.issueComments(repo, issue.number, signal);
-        const visible = all.filter((c) => !isOwnComment(c.body) && !isBotUser(c.user));
-        let context = visible.filter((c) => !trigger || c.id !== trigger.id);
-        if (trigger) {
-          const at = visible.findIndex((c) => c.id === trigger.id);
-          context = at >= 0 ? visible.slice(0, at) : context.filter((c) => (timeOf(c.created_at) ?? 0) <= (timeOf(trigger.created_at) ?? 0));
-        }
+        const context = all.filter((c) => !isOwnComment(c.body) && !isBotUser(c.user));
         const body = await resolve(issue.body ?? "", () => client.issueHtml(repo, issue.number, signal));
-        const resolvedTrigger = trigger ? { comment: trigger, body: await resolve(trigger.body ?? "", () => client.commentHtml(repo, trigger.id, signal)) } : undefined;
         if (signal.aborted) throw new Error("cancelled");
-        dispatch(introInbound(repo, issue, body, context, resolvedTrigger));
+        dispatch(introInbound(repo, issue, by, body, context));
         state.introduced.add(issueKey(repo, issue.number));
-        for (const c of trigger ? [...context, trigger] : all) state.comments.add(String(c.id));
-        react(repo, trigger ? { comment: trigger.id } : { issue: issue.number });
+        for (const c of all) state.comments.add(String(c.id));
+        react(repo, { issue: issue.number });
       };
 
       const handleIssue = async (repo: string, issue: Issue, settled: string): Promise<void> => {
         const id = String(issue.id);
-        const labeled = issue.state === "open" && hasLabel(issue, cfg.labelName);
         const introduced = state.introduced.has(issueKey(repo, issue.number));
         const fresh = !state.issues.has(id) && (timeOf(issue.created_at) ?? 0) >= (timeOf(settled) ?? 0) - GRACE_MS;
-        if (labeled && !introduced && (await labeledByTrusted(repo, issue))) {
-          await introduce(repo, issue);
-          state.issues.add(id);
-          return;
-        }
-        if (!fresh) return;
-        if (!isBotUser(issue.user)) {
-          if (!introduced && mentions(issue.body, viewer) && (await trusted(repo, loginOf(issue.user)))) {
-            await introduce(repo, issue);
-          } else if (cfg.observeActivity) {
-            ctx.observe(observedIssue(repo, issue));
+        if (!introduced) {
+          const by = await labeler(repo, issue);
+          if (by) {
+            await introduce(repo, issue, by);
+            state.issues.add(id);
+            return;
           }
         }
+        if (!fresh) return;
+        if (cfg.observeActivity && !introduced && !isBotUser(issue.user)) ctx.observe(observedIssue(repo, issue));
         state.issues.add(id);
       };
 
@@ -298,10 +265,10 @@ export function createGitHubChannel(options: GitHubOptions = {}): ChannelDefinit
           issue = await client.issue(repo, number, signal);
           issues.set(number, issue);
         }
-        const labeled = issue.state === "open" && hasLabel(issue, cfg.labelName);
-        if ((labeled || mentions(comment.body, viewer)) && (await trusted(repo, loginOf(comment.user)))) {
+        const by = isAllowed(loginOf(comment.user)) ? await labeler(repo, issue) : undefined;
+        if (by) {
           if (!state.introduced.has(issueKey(repo, number))) {
-            await introduce(repo, issue, comment);
+            await introduce(repo, issue, by);
           } else {
             const body = await resolve(comment.body ?? "", () => client.commentHtml(repo, comment.id, signal));
             if (signal.aborted) throw new Error("cancelled");
@@ -372,7 +339,6 @@ export function createGitHubChannel(options: GitHubOptions = {}): ChannelDefinit
       };
 
       const tick = async () => {
-        if (!viewer) viewer = (await client.viewer(signal)).login;
         for (const repo of cfg.repos) {
           if (signal.aborted) return;
           try {

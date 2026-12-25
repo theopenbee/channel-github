@@ -30,22 +30,23 @@
       }
     },
     {
-      "key": "label_name",
-      "type": "string",
-      "default": "openbee",
-      "label": { "en": "Conversation label", "zh": "对话标签" },
+      "key": "allowed_users",
+      "type": "list",
+      "required": true,
+      "label": { "en": "Allowed accounts", "zh": "允许触发的账号" },
       "help": {
-        "en": "On open issues with this label, every comment from someone with write access goes to openbee, no mention needed. The label must be added by someone with write access.",
-        "zh": "带这个标签的未关闭 issue 里，有写权限的人发的每条评论都交给 openbee，不用 @。标签须由有写权限的人添加。"
+        "en": "GitHub usernames. Only labels they add and comments they write reach openbee.",
+        "zh": "GitHub 用户名。只有他们打的标签、他们写的评论会交给 openbee。"
       }
     },
     {
-      "key": "allowed_users",
-      "type": "list",
-      "label": { "en": "Extra allowed users", "zh": "额外允许的用户" },
+      "key": "label_name",
+      "type": "string",
+      "default": "openbee",
+      "label": { "en": "Trigger label", "zh": "触发标签" },
       "help": {
-        "en": "GitHub usernames that may talk to openbee without write access to the repository",
-        "zh": "没有仓库写权限也可以找 openbee 的 GitHub 用户名"
+        "en": "An open issue or pull request reaches openbee once an allowed account adds this label",
+        "zh": "允许的账号给未关闭的 issue 或 PR 打上这个标签后，交给 openbee"
       }
     },
     {

@@ -1,42 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { CONTEXT_COMMENTS, CONTEXT_COMMENT_LENGTH, introText, mentions, normalizeRepo, parseDuration, splitBody, stripMention, visibleText } from "../dist/helpers.js";
+import { CONTEXT_COMMENTS, CONTEXT_COMMENT_LENGTH, introText, normalizeRepo, parseDuration, splitBody } from "../dist/helpers.js";
 import { imagesInHtml, isUploadedImage, mayHaveUploads } from "../dist/images.js";
-
-test("mentions need the exact login outside quotes and code", () => {
-  assert.equal(mentions("@bee look", "bee"), true);
-  assert.equal(mentions("hey @Bee, look", "bee"), true);
-  assert.equal(mentions("(@bee)", "bee"), true);
-  assert.equal(mentions("@beekeeper", "bee"), false);
-  assert.equal(mentions("@bee-two", "bee"), false);
-  assert.equal(mentions("me@bee.dev", "bee"), false);
-  assert.equal(mentions("org/@bee", "bee"), false);
-  assert.equal(mentions("@bee/core please", "bee"), false);
-  assert.equal(mentions("> @bee said", "bee"), false);
-  assert.equal(mentions("use `@bee`", "bee"), false);
-  assert.equal(mentions("~~~\n@bee\n~~~", "bee"), false);
-  assert.equal(mentions("```js\n@bee\n```\n@bee", "bee"), true);
-  assert.equal(mentions("<!-- @bee -->", "bee"), false);
-  assert.equal(mentions("@bee", ""), false);
-  assert.equal(mentions(null, "bee"), false);
-  assert.equal(mentions("@a.b", "a.b"), true);
-  assert.equal(mentions("@axb", "a.b"), false);
-});
-
-test("the account mention is dropped from the text openbee gets", () => {
-  assert.equal(stripMention("@bee 你给我看一下", "bee"), "你给我看一下");
-  assert.equal(stripMention("@Bee, please look", "bee"), "please look");
-  assert.equal(stripMention("ask @bee about it", "bee"), "ask about it");
-  assert.equal(stripMention("line one\n@bee: line two", "bee"), "line one\nline two");
-  assert.equal(stripMention("@beekeeper and me@bee.dev", "bee"), "@beekeeper and me@bee.dev");
-  assert.equal(stripMention("@bee", "bee"), "@bee");
-  assert.equal(stripMention("@bee hi", ""), "@bee hi");
-});
-
-test("visible text drops fences until the matching close", () => {
-  assert.equal(visibleText("a\n````\n```\nb\n````\nc"), "a\nc");
-});
 
 test("repositories are normalised from names and URLs", () => {
   assert.equal(normalizeRepo("acme/app"), "acme/app");

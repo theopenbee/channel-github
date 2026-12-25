@@ -1,26 +1,28 @@
 # openbee GitHub channel
 
-GitHub channel for openbee, built on [`@theopenbee/channel-sdk`](https://www.npmjs.com/package/@theopenbee/channel-sdk). Mention the account in an issue or pull request, and openbee picks the request up, hands it to a worker and answers in the thread.
+GitHub channel for openbee, built on [`@theopenbee/channel-sdk`](https://www.npmjs.com/package/@theopenbee/channel-sdk). Label an issue or pull request, and openbee picks it up, hands it to a worker and answers in the thread.
 
 ## Behaviour
 
 - Polls the listed repositories with a personal access token, so openbee needs no public address or webhook. Unchanged polls use ETags and don't count against the rate limit; when GitHub rate-limits the token, polling pauses until the limit resets.
-- openbee only takes requests from people with write access to the repository, the token's own account, and `allowed_users`. Anyone else is ignored, so a stranger on a public repository cannot hand work to your workers.
-- A request is a comment or a new issue that mentions the token's account (`@<login>`), or any comment on an open issue that carries the conversation label (`openbee` by default). Mentions inside quotes and code don't count.
-- Review comments on pull request diffs are not read; mention the account in the pull request's conversation instead.
-- The first message of an issue carries its title, link, description and up to 20 earlier comments. Later messages are just the new comment. The mention of the account is dropped from the text. Each issue or pull request is one openbee session (`github:<owner>/<repo>:<number>`).
-- Labelling an open issue brings it in at once, comments included; already labelled issues are brought in when the plugin first starts. The label only counts when someone with write access added it, so issue templates or workflows that add it for others bring nothing in.
+- Only the accounts in `allowed_users` can reach openbee. An open issue or pull request comes in once one of them adds the trigger label (`openbee` by default). After that, every comment they write on it comes in too, no mention needed.
+- Who added the label is read from the issue's history. A label added by anyone else, a bot, an issue template or a workflow brings nothing in; to take such an issue, an allowed account removes the label and adds it again.
+- Comments from accounts outside `allowed_users` never reach openbee, even on a labelled issue and even with write access to the repository. Mentions do nothing.
+- Review comments on pull request diffs are not read; comment in the pull request's conversation instead.
+- The first message of an issue carries its title, link, description and up to 20 earlier comments. Later messages are just the new comment. Each issue or pull request is one openbee session (`github:<owner>/<repo>:<number>`).
+- Issues already labelled by an allowed account are brought in when the plugin first starts. Closing an issue stops it; reopening it resumes.
 - Every request that reaches openbee gets a 👀 reaction.
 - Replies are posted as comments on the issue, as the token's account. They start with a hidden `<!-- openbee -->` marker and are never read back. Replies over 65,000 characters are split.
 - Images uploaded to GitHub in a request, up to `max_media_size` bytes, are downloaded into openbee's media directory. Other attachments stay as links.
 - GitHub's API cannot attach files to comments, so a worker's file send fails with an error telling it to send text or a link instead.
-- `observe_activity` on: new issues, pull requests and comments that don't address openbee are recorded for a watcher worker instead of answered. Comments by bots and by openbee itself are skipped.
+- `observe_activity` on: new issues, pull requests and comments that don't reach openbee are recorded for a watcher worker instead of answered. Comments by bots and by openbee itself are skipped.
 - Progress (poll cursors, handled issues and comments) is kept in the plugin data directory, so a restart doesn't handle anything twice.
 
 ## Set up
 
-1. Pick the account openbee speaks as. A separate GitHub account invited to the repositories as a collaborator with **Write** access is clearest: people mention it, and its replies are not mistaken for yours. Your own account works too, but you can't usefully mention yourself, so use the label.
+1. Pick the account openbee replies as. Your own account works; a separate account invited to the repositories keeps the replies apart from yours.
 2. Signed in as that account, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for the repositories with **Issues: Read and write** and **Pull requests: Read and write**. A classic token with the `repo` scope also works.
+3. Create the trigger label in each repository.
 
 ## Install
 
@@ -47,8 +49,8 @@ Settings, also accepted as `openbee plugin configure github --set key=value`:
 |---|---|---|
 | `token` | | Personal access token. Required. Replies are posted as its account. |
 | `repos` | | Repositories to watch, as `owner/repo`. Required. |
-| `label_name` | `openbee` | On open issues with this label, every comment from someone with write access reaches openbee, no mention needed. |
-| `allowed_users` | | GitHub usernames that may talk to openbee without write access. |
+| `allowed_users` | | GitHub usernames whose labels and comments reach openbee. Required. |
+| `label_name` | `openbee` | The trigger label. |
 | `observe_activity` | `false` | Record activity that doesn't address openbee for a watcher worker. |
 | `poll_interval` | `30s` | How often to poll, as a duration such as `30s` or `1m`. |
 | `max_media_size` | `52428800` | Largest image, in bytes, that is downloaded. |

@@ -74,7 +74,7 @@ test("the plugin process speaks the openbee channel protocol", async (t) => {
     await p.exited;
     await fake.close();
   });
-  const init = await p.request("initialize", initParams({ token: TOKEN, repos: [REPO], poll_interval: "50ms", api_url: fake.apiUrl }));
+  const init = await p.request("initialize", initParams({ token: TOKEN, repos: [REPO], allowed_users: ["alice"], poll_interval: "50ms", api_url: fake.apiUrl }));
   assert.deepEqual(init.result, { protocol_version: 1 });
   const initIndex = p.messages.indexOf(init);
 

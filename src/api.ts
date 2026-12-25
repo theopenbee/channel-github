@@ -275,11 +275,6 @@ export class GitHubApi {
     return data.body_html ?? "";
   }
 
-  async permission(repo: string, login: string, signal?: AbortSignal): Promise<string> {
-    const data = (await this.request("GET", `${repoPath(repo)}/collaborators/${encodeURIComponent(login)}/permission`, { signal })).data as { permission?: string };
-    return data.permission ?? "none";
-  }
-
   async createComment(repo: string, number: number, body: string, signal?: AbortSignal): Promise<number> {
     const data = (await this.request("POST", `${repoPath(repo)}/issues/${number}/comments`, { body: { body }, signal })).data as { id: number };
     return data.id;
